@@ -1,0 +1,315 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOrgMember(orgId) {
+      return isSignedIn() && orgId is string && orgId.size() > 0
+        && exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.get('isActive', true) != false
+        && exists(/databases/$(database)/documents/companies/$(orgId))
+        && get(/databases/$(database)/documents/companies/$(orgId)).data.get('isActive', true) != false
+        && !(get(/databases/$(database)/documents/companies/$(orgId)).data.get('status', '') in ['suspended', 'inactive', 'deactivated']);
+    }
+
+    function isOrgAdmin(orgId) {
+      return isOrgMember(orgId)
+        && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role in ['owner', 'admin'];
+    }
+
+    function isOrgOwner(orgId) {
+      return isSignedIn() && orgId is string && orgId.size() > 0
+        && exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role == 'owner';
+    }
+
+    function validOwnedDoc() {
+      return isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasAll(['id', 'userId', 'createdAt', 'updatedAt'])
+        && isOrgMember(request.resource.data.get('organizationId', ''))
+        && (!request.resource.data.keys().hasAny(['companyId'])
+            || request.resource.data.companyId == request.resource.data.organizationId);
+    }
+
+    function ownsExistingDoc() {
+      return isSignedIn() && resource.data.userId == request.auth.uid
+        && isOrgMember(resource.data.get('organizationId', ''))
+        && (!resource.data.keys().hasAny(['companyId'])
+            || resource.data.companyId == resource.data.organizationId);
+    }
+
+    function canReadOrgScopedDoc() {
+      let orgId = resource.data.get('organizationId', '');
+      return isOrgMember(orgId) && (
+        resource.data.get('assignedToUserId', '') == request.auth.uid
+        || (resource.data.get('assignedToUserId', '') == '' && ownsExistingDoc())
+        || isOrgAdmin(orgId)
+      );
+    }
+
+    // Profiles may never grant roles, memberships, or company access from the
+    // client. Those documents are provisioned by Cloud Functions (Admin SDK).
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create, delete: if false;
+      allow update: if isOwner(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'phone', 'photoUrl', 'fcmTokens', 'updatedAt', 'serverUpdatedAt'
+        ]);
+
+      match /devices/{deviceId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.deviceId == deviceId
+          && request.resource.data.fcmToken is string
+          && (!request.resource.data.keys().hasAny(['userId'])
+              || request.resource.data.userId == userId);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /settings/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /organizations/{orgId} {
+      allow read: if isOrgMember(orgId);
+      allow create, update, delete: if false;
+
+      match /members/{memberId} {
+        allow read: if isOrgMember(orgId);
+        allow write: if false;
+      }
+    }
+
+    // Employee records and invitations contain authorization data. They are
+    // only mutated by callable Cloud Functions after checking the caller role.
+    match /companies/{companyId} {
+      allow read: if isOrgMember(companyId);
+      allow create, delete: if false;
+      allow update: if isOrgAdmin(companyId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'industry', 'acceptableGpsAccuracyMeters', 'requireCheckoutSelfie',
+          'updatedAt', 'serverUpdatedAt'
+        ]);
+      match /employees/{employeeId} {
+        allow read: if isOrgMember(companyId);
+        allow write: if false;
+      }
+      match /invitations/{invitationId} {
+        allow read: if isOrgAdmin(companyId);
+        allow write: if false;
+      }
+      match /teams/{teamId} {
+        allow read: if isOrgMember(companyId);
+        allow create, update, delete: if isOrgAdmin(companyId);
+      }
+      match /clients/{clientId} {
+        allow read: if isOrgMember(companyId) && (
+          resource.data.get('assignedToUserId', '') == request.auth.uid
+          || resource.data.userId == request.auth.uid
+          || isOrgAdmin(companyId)
+        );
+        allow create: if isOrgMember(companyId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.keys().hasAll(['id', 'userId', 'createdAt', 'updatedAt'])
+          && request.resource.data.get('organizationId', companyId) == companyId
+          && request.resource.data.get('companyId', companyId) == companyId;
+        allow update: if isOrgMember(companyId)
+          && (resource.data.userId == request.auth.uid || isOrgAdmin(companyId))
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.get('organizationId', companyId) == companyId
+          && request.resource.data.get('companyId', companyId) == companyId;
+        allow delete: if isOrgMember(companyId)
+          && (resource.data.userId == request.auth.uid || isOrgAdmin(companyId));
+      }
+      match /meetings/{meetingId} {
+        allow read: if isOrgMember(companyId) && (
+          resource.data.get('assignedToUserId', '') == request.auth.uid
+          || resource.data.userId == request.auth.uid
+          || isOrgAdmin(companyId)
+        );
+        allow create: if isOrgMember(companyId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.keys().hasAll(['id', 'userId', 'createdAt', 'updatedAt'])
+          && request.resource.data.get('organizationId', companyId) == companyId
+          && request.resource.data.get('companyId', companyId) == companyId;
+        allow update: if isOrgMember(companyId)
+          && (resource.data.userId == request.auth.uid || isOrgAdmin(companyId))
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.get('organizationId', companyId) == companyId
+          && request.resource.data.get('companyId', companyId) == companyId;
+        allow delete: if isOrgMember(companyId)
+          && (resource.data.userId == request.auth.uid || isOrgAdmin(companyId));
+      }
+      match /visits/{visitId} {
+        allow read: if isOrgMember(companyId) && (
+          resource.data.userId == request.auth.uid
+          || resource.data.get('employeeId', '') == request.auth.uid
+          || isOrgAdmin(companyId)
+        );
+        allow create: if isOrgMember(companyId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.keys().hasAll([
+            'id',
+            'userId',
+            'createdAt',
+            'updatedAt',
+            'visitId',
+            'meetingId',
+            'clientId',
+            'latitude',
+            'longitude',
+            'accuracyMeters',
+            'visitStatus',
+            'verificationStatus'
+          ]);
+        allow update: if isOrgMember(companyId)
+          && (resource.data.userId == request.auth.uid || isOrgAdmin(companyId))
+          && request.resource.data.userId == resource.data.userId;
+        allow delete: if isOrgMember(companyId)
+          && (resource.data.userId == request.auth.uid || isOrgAdmin(companyId));
+      }
+      match /followups/{followupId} {
+        allow read: if isOrgMember(companyId) && (
+          resource.data.userId == request.auth.uid
+          || resource.data.get('assignedToUserId', '') == request.auth.uid
+          || isOrgAdmin(companyId)
+        );
+        allow create: if isOrgMember(companyId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.keys().hasAll(['id', 'userId', 'createdAt', 'updatedAt']);
+        allow update: if isOrgMember(companyId)
+          && (resource.data.userId == request.auth.uid || isOrgAdmin(companyId))
+          && request.resource.data.userId == resource.data.userId;
+        allow delete: if isOrgMember(companyId)
+          && (resource.data.userId == request.auth.uid || isOrgAdmin(companyId));
+      }
+      match /notifications/{notificationId} {
+        allow read: if isOrgMember(companyId)
+          && (resource.data.get('recipientId', resource.data.userId) == request.auth.uid
+              || resource.data.userId == request.auth.uid);
+        allow create: if isOrgMember(companyId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.get('recipientId', request.auth.uid) == request.auth.uid
+          && request.resource.data.keys().hasAll(['id', 'userId', 'createdAt', 'updatedAt']);
+        allow update: if isOrgMember(companyId)
+          && (resource.data.get('recipientId', resource.data.userId) == request.auth.uid
+              || resource.data.userId == request.auth.uid)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.get('recipientId', resource.data.userId) == resource.data.get('recipientId', resource.data.userId);
+        allow delete: if isOrgMember(companyId)
+          && (resource.data.get('recipientId', resource.data.userId) == request.auth.uid
+              || resource.data.userId == request.auth.uid);
+      }
+      match /notifications_retry/{retryId} {
+        allow read, write: if false;
+      }
+      match /activity_logs/{logId} {
+        allow read: if isOrgMember(companyId) && (
+          resource.data.userId == request.auth.uid
+          || isOrgAdmin(companyId)
+        );
+        allow create: if isOrgMember(companyId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.keys().hasAll(['id', 'userId', 'createdAt', 'updatedAt']);
+        allow update, delete: if isOrgMember(companyId)
+          && (resource.data.userId == request.auth.uid || isOrgAdmin(companyId));
+      }
+    }
+
+    match /clients/{clientId} {
+      allow read: if canReadOrgScopedDoc();
+      allow create: if validOwnedDoc();
+      allow update: if (ownsExistingDoc() || isOrgAdmin(resource.data.organizationId)) && validOwnedDoc();
+      allow delete: if ownsExistingDoc() || isOrgAdmin(resource.data.organizationId);
+    }
+
+    match /meetings/{meetingId} {
+      allow read: if canReadOrgScopedDoc();
+      allow create: if validOwnedDoc();
+      allow update: if (ownsExistingDoc() || isOrgAdmin(resource.data.organizationId)) && validOwnedDoc();
+      allow delete: if ownsExistingDoc() || isOrgAdmin(resource.data.organizationId);
+    }
+
+    match /followups/{followupId} {
+      allow read: if ownsExistingDoc();
+      allow create: if validOwnedDoc();
+      allow update: if ownsExistingDoc() && validOwnedDoc();
+      allow delete: if ownsExistingDoc();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if ownsExistingDoc();
+      allow create: if validOwnedDoc();
+      allow update: if ownsExistingDoc() && validOwnedDoc();
+      allow delete: if ownsExistingDoc();
+    }
+
+    match /attachments/{attachmentId} {
+      allow read: if ownsExistingDoc();
+      allow create: if validOwnedDoc();
+      allow update: if ownsExistingDoc() && validOwnedDoc();
+      allow delete: if ownsExistingDoc();
+    }
+
+    match /activity_logs/{logId} {
+      allow read: if canReadOrgScopedDoc();
+      allow create: if validOwnedDoc();
+      allow update: if ownsExistingDoc() && validOwnedDoc();
+      allow delete: if ownsExistingDoc();
+    }
+
+    match /visits/{visitId} {
+      allow read: if ownsExistingDoc();
+      allow create: if validOwnedDoc()
+        && request.resource.data.keys().hasAll([
+          'visitId',
+          'meetingId',
+          'clientId',
+          'latitude',
+          'longitude',
+          'accuracyMeters',
+          'visitStatus',
+          'verificationStatus'
+        ]);
+      allow update: if ownsExistingDoc() && validOwnedDoc();
+      allow delete: if ownsExistingDoc();
+    }
+
+    match /reminders/{reminderId} {
+      allow read: if ownsExistingDoc();
+      allow create: if validOwnedDoc();
+      allow update: if ownsExistingDoc() && validOwnedDoc();
+      allow delete: if ownsExistingDoc();
+    }
+
+    match /calendar_invitations/{invitationId} {
+      allow read: if ownsExistingDoc();
+      allow create: if validOwnedDoc();
+      allow update: if ownsExistingDoc() && validOwnedDoc();
+      allow delete: if ownsExistingDoc();
+    }
+
+    match /email_logs/{logId} {
+      allow read: if ownsExistingDoc();
+      allow create: if validOwnedDoc();
+      allow update: if ownsExistingDoc() && validOwnedDoc();
+      allow delete: if false;
+    }
+
+    match /whatsapp_logs/{logId} {
+      allow read: if ownsExistingDoc();
+      allow create: if validOwnedDoc();
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

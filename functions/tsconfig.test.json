@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "module": "commonjs",
+    "noImplicitReturns": true,
+    "outDir": "test-dist",
+    "rootDir": "src",
+    "sourceMap": false,
+    "strict": true,
+    "target": "es2022",
+    "skipLibCheck": true
+  },
+  "include": ["src"]
+}

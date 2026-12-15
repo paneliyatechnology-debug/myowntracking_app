@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "807630639895",
+    "project_id": "smartmeet-client-manager",
+    "storage_bucket": "smartmeet-client-manager.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:807630639895:android:8f8e03eb3f60900cdddd52",
+        "android_client_info": {
+          "package_name": "com.jaydeep.myownfollow.my_own_follow"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "807630639895-2lljg1sg24tveu1su3c3arquq5of8adt.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.jaydeep.myownfollow.my_own_follow",
+            "certificate_hash": "7a5320c1eb1efc91efcdd9334bf7a3167ddf3145"
+          }
+        },
+        {
+          "client_id": "807630639895-o9t43042balot3an3ut8fnsdt4n5mkbq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDllTbLXWbwB9fU-B_8U3yfrEtLc1Yla0k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "807630639895-o9t43042balot3an3ut8fnsdt4n5mkbq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,18 @@
+{
+  "name": "myownfollow-notification-server",
+  "version": "1.0.0",
+  "description": "Standalone Node.js 22 persistent Firestore listener and FCM dispatcher for MyOwnFollow (Firebase Spark Free compatible).",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.4.0"
+  }
+}

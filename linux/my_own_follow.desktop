@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SmartMeet
+Comment=Client meeting and visit manager
+Exec=my_own_follow
+Icon=my_own_follow
+Terminal=false
+Categories=Office;
+X-Geoclue-Reason=Record the current location when verifying a visit.

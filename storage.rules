@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedInOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/visits/{visitId}/{allPaths=**} {
+      // Legacy objects do not encode a trustworthy company or assignment.
+      // Deny until a server-controlled, revocable authorization flow exists.
+      allow read, write: if false;
+    }
+
+    match /users/{userId}/meetings/{meetingId}/{allPaths=**} {
+      allow read: if isSignedInOwner(userId);
+      allow create, update: if isSignedInOwner(userId)
+        && request.resource.size <= 15 * 1024 * 1024;
+      allow delete: if isSignedInOwner(userId);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
+

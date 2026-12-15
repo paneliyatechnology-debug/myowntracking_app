@@ -1,0 +1,22 @@
+flutter_native_splash:
+  android: true
+  ios: false
+  web: false
+
+  color: "#FAF9F6"
+  color_dark: "#1A1D21"
+  image: assets/branding/splash_logo.png
+  branding: assets/branding/splash_branding.png
+  branding_dark: assets/branding/splash_branding_dark.png
+  branding_bottom_padding: 36
+  android_gravity: center
+  fullscreen: false
+
+  android_12:
+    # Branding is omitted here. Android 12+ crashes if that image is larger
+    # than 200×80 dp, which closed the app as soon as the splash finished.
+    color: "#FAF9F6"
+    color_dark: "#1A1D21"
+    image: assets/branding/splash_logo.png
+    icon_background_color: "#FAF9F6"
+    icon_background_color_dark: "#1A1D21"
